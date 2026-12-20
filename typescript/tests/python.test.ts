@@ -9,6 +9,7 @@ import { EventEmitter, Uri } from 'vscode';
 import { PythonEnvironmentsProvider, IInterpreterDetails } from '../src/python';
 import { IResolvedPythonEnvironment, ToolConfig } from '../src/types';
 import * as utilities from '../src/utilities';
+import * as vscodeapi from '../src/vscodeapi';
 
 function makeToolConfig(overrides?: Partial<ToolConfig>): ToolConfig {
     return {
@@ -214,6 +215,48 @@ suite('PythonEnvironmentsProvider', () => {
                 assert.isTrue(legacyApi.calledOnce, 'should reuse the cached legacy API');
             });
         }
+
+        test('uses the legacy interpreter and listener when Python Environments is disabled', async () => {
+            const get = sinon.stub();
+            get.withArgs('useEnvironmentsExtension').returns(false);
+            sinon
+                .stub(vscodeapi, 'getConfiguration')
+                .withArgs('python')
+                .returns({ get } as never);
+            const environmentsApi = sinon.stub(PythonEnvironments, 'api').resolves({
+                getEnvironment: sinon.stub(),
+                resolveEnvironment: sinon.stub(),
+                onDidChangeEnvironment: sinon.stub(),
+            } as never);
+            const onDidChangeActiveEnvironmentPath = sinon.stub().returns({ dispose: sinon.stub() });
+            let activePath = '/usr/bin/python3';
+            const legacyApi = sinon.stub(PythonExtension, 'api').resolves({
+                environments: {
+                    getActiveEnvironmentPath: () => activePath,
+                    resolveEnvironment: async () => ({
+                        executable: { uri: { fsPath: activePath } },
+                        version: { major: 3, minor: 12, micro: 1 },
+                    }),
+                    onDidChangeActiveEnvironmentPath,
+                },
+            } as never);
+            const provider = new PythonEnvironmentsProvider(makeToolConfig());
+            const resource = Uri.parse('file:///workspace');
+
+            const changed = sinon.stub();
+            provider.onDidChangeInterpreter(changed);
+            await provider.initializePython([], async () => [resource], false);
+            sinon.assert.notCalled(changed);
+
+            activePath = '/workspace/.venv/bin/python';
+            await onDidChangeActiveEnvironmentPath.firstCall.args[0]({});
+            sinon.assert.calledOnce(changed);
+
+            assert.deepEqual((await provider.getInterpreterDetails(resource)).path, ['/workspace/.venv/bin/python']);
+            sinon.assert.calledOnce(onDidChangeActiveEnvironmentPath);
+            sinon.assert.calledOnce(legacyApi);
+            sinon.assert.notCalled(environmentsApi);
+        });
 
         test('prefers and caches a healthy environments API', async () => {
             const environment = {

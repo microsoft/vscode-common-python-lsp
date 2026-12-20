@@ -20,7 +20,7 @@ import { Disposable, Event, EventEmitter, Uri } from 'vscode';
 import { traceError, traceLog } from './logging';
 import { IResolvedPythonEnvironment, ToolConfig } from './types';
 import { getProjectRoot } from './utilities';
-import { getWorkspaceFolders } from './vscodeapi';
+import { getConfiguration, getWorkspaceFolders } from './vscodeapi';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -279,16 +279,19 @@ export class PythonEnvironmentsProvider {
         if (useCache && this._apiResolved) {
             return this._api;
         }
-        try {
-            const envsApi = await PythonEnvironments.api();
-            if (isUsableEnvironmentsApi(envsApi)) {
-                this._api = wrapEnvironmentsApi(envsApi);
-                this._apiResolved = true;
-                return this._api;
+        // When the Python extension owns interpreter selection, its legacy API is authoritative.
+        if (getConfiguration('python').get<boolean>('useEnvironmentsExtension') !== false) {
+            try {
+                const envsApi = await PythonEnvironments.api();
+                if (isUsableEnvironmentsApi(envsApi)) {
+                    this._api = wrapEnvironmentsApi(envsApi);
+                    this._apiResolved = true;
+                    return this._api;
+                }
+                traceLog('Python environments API is incomplete — trying legacy.');
+            } catch {
+                traceLog('Python environments extension not available — trying legacy.');
             }
-            traceLog('Python environments API is incomplete — trying legacy.');
-        } catch {
-            traceLog('Python environments extension not available — trying legacy.');
         }
         try {
             const legacyApi = await PythonExtension.api();
