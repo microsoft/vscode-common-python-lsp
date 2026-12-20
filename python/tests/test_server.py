@@ -603,6 +603,30 @@ class TestExecuteTool:
         assert call_kwargs["use_stdin"] is True
         assert call_kwargs["source"] == "print('hello')"
 
+    @pytest.mark.parametrize("use_stdin", [False, True])
+    def test_path_mode_inherits_environment_with_overrides(
+        self, monkeypatch, tmp_path, use_stdin
+    ):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("PYTHON_LSP_TEST_OVERRIDE", "parent")
+        ts = _make_server()
+        result = ts.execute_tool(
+            argv=[
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('HOME')); "
+                "print(os.environ.get('PYTHON_LSP_TEST_OVERRIDE'))",
+            ],
+            mode="path",
+            settings={},
+            cwd=str(tmp_path),
+            use_stdin=use_stdin,
+            env={"PYTHON_LSP_TEST_OVERRIDE": "child"},
+        )
+        assert result.exit_code == 0
+        assert result.stdout.splitlines() == [str(tmp_path), "child"]
+        assert os.environ["PYTHON_LSP_TEST_OVERRIDE"] == "parent"
+
     def test_path_mode_forwards_env_and_timeout(self):
         ts = _make_server()
         with patch("vscode_common_python_lsp.server.run_path") as mock_run:
@@ -617,7 +641,7 @@ class TestExecuteTool:
                 timeout=30.0,
             )
         call_kwargs = mock_run.call_args[1]
-        assert call_kwargs["env"] == custom_env
+        assert call_kwargs["env"] == {**os.environ, **custom_env}
         assert call_kwargs["timeout"] == 30.0
 
     def test_rpc_mode(self):

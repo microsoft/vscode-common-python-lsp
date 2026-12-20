@@ -267,7 +267,7 @@ class ToolServer:
         runner_script:
             Override for :attr:`ToolServerConfig.runner_script`.
         env:
-            Extra environment variables for path and RPC modes.
+            Overrides for the parent environment in path and RPC modes.
         timeout:
             Timeout in seconds for path and RPC modes (``None`` = no timeout).
         """
@@ -281,7 +281,7 @@ class ToolServer:
                 use_stdin=use_stdin,
                 cwd=cwd,
                 source=source,
-                env=env,
+                env={**os.environ, **env} if env is not None else None,
                 timeout=timeout,
             )
             if result.stderr:
